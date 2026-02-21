@@ -88,6 +88,24 @@ QUESTIONS_DB = [
         "question_text": "Что такое SSRF?",
         "options": ["Server-Side Request Forgery", "Secure Shell Remote Forwarding", "Software Security Review Framework", "Simple Session Redirection Fault"],
         "correct_answer": "Server-Side Request Forgery"
+    },
+    {
+        "topic": "fact_or_lie",
+        "difficulty": "novice",
+        "question_text": "Фишинг — это метод социальной инженерии.",
+        "correct_answer": "Правда"
+    },
+    {
+        "topic": "fact_or_lie",
+        "difficulty": "intermediate",
+        "question_text": "SSL/TLS используется только для шифрования веб-трафика.",
+        "correct_answer": "Ложь"
+    },
+    {
+        "topic": "fact_or_lie",
+        "difficulty": "advanced",
+        "question_text": "Zero-day уязвимость — это уязвимость, о которой разработчику стало известно менее 24 часов назад.",
+        "correct_answer": "Ложь"
     }
 ]
 
@@ -436,6 +454,71 @@ async def go_back_to_main(message: types.Message):
         chat_id=message.chat.id,
         text="Возвращаемся в главное меню.",
         reply_markup=main_menu_keyboard()
+    )
+
+@dp.message(lambda message: message.text == '✅ Правда или ложь?')
+async def handle_true_or_false(message: types.Message, state: FSMContext):
+    await bot.send_message(
+        chat_id=message.chat.id,
+        text="Приготовьтесь к игре 'Правда или ложь!'!",
+    )
+    await ask_true_or_false_question(message, state)
+
+async def ask_true_or_false_question(message: types.Message, state: FSMContext):
+    questions = [q for q in QUESTIONS_DB if q["topic"] == "fact_or_lie"]
+    if not questions:
+        await bot.send_message(message.chat.id, "Вопросы для игры 'Правда или ложь!' пока недоступны.", reply_markup=quiz_menu_keyboard())
+        return
+
+    question = random.choice(questions)
+    # Сохраняем вопрос и правильный ответ в состоянии FSM
+    await state.set_state(QuizState.waiting_for_answer)
+    await state.update_data(current_question=question)
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Правда", callback_data="true_or_false_answer:Правда")],
+        [InlineKeyboardButton(text="Ложь", callback_data="true_or_false_answer:Ложь")]
+    ])
+    
+    await bot.send_message(
+        message.chat.id,
+        f"**Вопрос:**\n{question['question_text']}",
+        reply_markup=keyboard,
+        parse_mode='Markdown'
+    )
+
+@dp.callback_query(lambda c: c.data.startswith('true_or_false_answer:'))
+async def process_true_or_false_answer(callback_query: types.CallbackQuery, state: FSMContext):
+    await bot.answer_callback_query(callback_query.id)
+    user_answer = callback_query.data.split(':')[1]
+    
+    data = await state.get_data()
+    current_question = data.get('current_question')
+
+    if not current_question:
+        await callback_query.message.edit_text("Произошла ошибка. Вопрос не найден.")
+        await state.clear()
+        return
+
+    correct_answer = current_question['correct_answer']
+    
+    response_text = ""
+    if user_answer == correct_answer:
+        response_text = f"✅ Верно! Это **{correct_answer}**."
+    else:
+        response_text = f"❌ Неверно. Вы выбрали **{user_answer}**, а правильный ответ: **{correct_answer}**."
+
+    await callback_query.message.edit_text(
+        f"{callback_query.message.text}\n\n{response_text}",
+        parse_mode='Markdown',
+        reply_markup=None
+    )
+    await state.clear()
+    await asyncio.sleep(1) # Даем пользователю время прочитать ответ
+    await bot.send_message(
+        callback_query.message.chat.id,
+        "Хотите сыграть еще или вернуться в меню?",
+        reply_markup=quiz_menu_keyboard()
     )
 
 # Запуск бота
